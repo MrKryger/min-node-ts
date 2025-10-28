@@ -7,7 +7,7 @@
     "migration": "ts-node-dev --respawn --transpile-only  prisma/src/migration/migration.ts",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js",
+    "start": "node --max-old-space-size=512 dist/index.js",
     "migrate": "prisma migrate dev --name init",
     "studio": "prisma studio"
   },
@@ -18,6 +18,7 @@
     "bcrypt": "^5.1.0",
     "dotenv": "^16.0.3",
     "express": "^4.18.2",
+    "express-rate-limit": "^8.1.0",
     "jsonwebtoken": "^9.0.0"
   },
   "devDependencies": {

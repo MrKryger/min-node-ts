@@ -1,49 +1,115 @@
-import {Request, Response} from "express";
+import { Request, Response } from "express";
 import prisma from "../prisma/client";
-import {iUser} from "../types/auth";
+import { iUser } from "../types/auth";
 
-export const getUser = async (req: Request, res: Response) => {
-    const userId:number = Number(req.params.id);
-    const current = (req as any).user;
-    if (current.role !== 1 && current.id !== userId) {
-        return res.status(403).json({error: "Forbidden"});
-    }
-    const user:iUser | null = await prisma.user.findUnique({
-        where: {id: userId}, select: {
-            id: true,
-            birthDate: true,
-            fullName: true,
-            email: true
-        }
-    });
-    if (!user) return res.status(404).json({error: "Not found"});
 
-    res.json(user);
+interface AuthRequest extends Request {
+    user?: {
+        id: number;
+        role: number;
+    };
+}
+
+const sendError = (res: Response, status: number, message: string) => {
+    return res.status(status).json({ error: message });
 };
 
-export const getUsers = async (req: Request, res: Response) => {
-    const users = await prisma.user.findMany({
-        select: {
-            id: true,
-            fullName: true,
-            email: true
+export const getUser = async (req: AuthRequest, res: Response): Promise<Response> => {
+    try {
+        const userId: number = Number(req.params.id);
+        if (Number.isNaN(userId)) {
+            return sendError(res, 400, "Invalid user id");
         }
-    });
-    res.json(users);
+        if (!req.user) {
+            return sendError(res, 401, "Unauthorized");
+        }
+        const { id: currentId, role: currentRole } = req.user;
+        if (currentRole !== 1 && currentId !== userId) {
+            return sendError(res, 403, "Forbidden");
+        }
+        const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                birthDate: true,
+                fullName: true,
+                email: true,
+                statusId: true,
+            },
+        });
+        if (!user) {
+            return sendError(res, 404, "Not found");
+        }
+        return res.json(user);
+    } catch (err) {
+        return sendError(res, 500, "Internal server error");
+    }
 };
 
-export const blockUser = async (req: Request, res: Response) => {
-    const userId:number = Number(req.params.id);
-    const current = (req as any).user;
+// --- GET /users -------------------------------------
+export const getUsers = async (req: AuthRequest,
+    res: Response): Promise<Response> => {
+    try {
+        if (!req.user) {
+            return sendError(res, 401, "Unauthorized");
+        }
+        if (req.user.role !== 1) {
+            return sendError(res, 403, "Forbidden");
+        }
+        const users = await prisma.user.findMany({
+            take: 100,
+            skip: 0,
+            select: {
+                id: true,
+                fullName: true,
+                email: true,
+                statusId: true,
+            },
+        });
 
-    if (current.role !== 1 && current.id !== userId) {
-        return res.status(403).json({error: "Forbidden"});
+        return res.json(users);
+    } catch (err) {
+        return sendError(res, 500, "Internal server error");
     }
+};
 
-    const user:iUser = await prisma.user.update({
-        where: {id: userId},
-        data: {statusId: 2}   // inactive
-    });
+export const blockUser = async (
+    req: AuthRequest, res: Response): Promise<Response> => {
+    try {
+        const userId: number = Number(req.params.id);
+        if (Number.isNaN(userId)) {
+            return sendError(res, 400, "Invalid user id");
+        }
+        if (!req.user) {
+            return sendError(res, 401, "Unauthorized");
+        }
+        const { id: currentId, role: currentRole } = req.user;
 
-    res.json({message: "User blocked", user});
+        if (currentRole !== 1 && currentId !== userId) {
+            return sendError(res, 403, "Forbidden");
+        }
+        const exists: iUser | null = await prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!exists) {
+            return sendError(res, 404, "User not found");
+        }
+        const updated: iUser = await prisma.user.update({
+            where: { id: userId },
+            data: { statusId: 2 },
+        });
+
+        return res.json({
+            message: "User blocked",
+            user: {
+                id: updated.id,
+                email: updated.email,
+                fullName: updated.fullName,
+                statusId: updated.statusId,
+            },
+        });
+    } catch (err) {
+        return sendError(res, 500, "Internal server error");
+    }
 };
